@@ -40,6 +40,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, NamedTuple
+from uuid import uuid4
 
 from agent.model_metadata import CHARS_PER_TOKEN
 from agent.redaction.exact_stream import redact_exact_values
@@ -910,6 +911,19 @@ def _head_tail_preview(page: _Pageable, max_chars: int):
     # Neutral on purpose: the inline fallback for a failed save reuses this preview.
     marker = f"\n[... {hidden:,} chars elided ...]\n"
     return f"{lead}{head}{marker}{tail}", True
+
+
+def spill_session_text(content: str) -> str | None:
+    """Best effort, only to this turn's existing per-session container."""
+    from terminal_backends.lifecycle import get_active_env  # health: allow PLC0415 -- backends import tools.results
+    from terminal_backends.terminal_scope import bound_terminal_task  # health: allow PLC0415 -- same import cycle
+
+    task = bound_terminal_task()
+    env = get_active_env(task) if task else None
+    if not getattr(env, "_session_scoped", False):
+        return None
+    path = f"{_resolve_storage_dir(env)}/{uuid4().hex}.txt"
+    return path if _write_to_sandbox(content, path, env) else None
 
 
 def _write_to_sandbox(content: str, remote_path: str, env) -> bool:
