@@ -54,6 +54,7 @@ from session_rules.turns import _is_multimodal_tool_result, _multimodal_text_sum
 from terminal_backends.lifecycle import get_active_env
 from tools.context import propagate_context_to_thread
 from tools.results import (
+    result_environment,
     maybe_persist_tool_result,
     enforce_turn_budget,
     extract_persisted_path,
@@ -1144,12 +1145,12 @@ def _commit_tool_result(
     persisted_result = function_result
     if _is_multimodal_tool_result(persisted_result):
         persisted_result = _persist_multimodal_text_parts(
-            persisted_result, function_name, tool_call_id, get_active_env(effective_task_id), budget,
+            persisted_result, function_name, tool_call_id, result_environment(effective_task_id), budget,
         )
     else:
         persisted_result = maybe_persist_tool_result(
             content=persisted_result, tool_name=function_name, tool_use_id=tool_call_id,
-            env=get_active_env(effective_task_id), config=budget,
+            env=result_environment(effective_task_id), config=budget,
         )
     _record_persisted_path_for_stub(agent, tool_call_id, persisted_result)
     note_tool_result(agent, function_name, tool_call_id, function_result, persisted_result)
@@ -1239,7 +1240,7 @@ def _finalize_tool_batch(agent, messages: list, effective_task_id: str, num_tool
         return
     batch = messages[-num_tools:]
     contents_before = [message.get("content") for message in batch]
-    enforce_turn_budget(batch, env=get_active_env(effective_task_id), config=budget)
+    enforce_turn_budget(batch, env=result_environment(effective_task_id), config=budget)
     plugin_live_notes.keep_after_turn_budget(agent, batch)
     sync_rewritten_tool_rows(agent, batch, contents_before)
     record_tool_batch(agent, batch, contents_before)
