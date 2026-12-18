@@ -28,6 +28,7 @@ from persistence.authority.coordination import (
 from agent.daemon_pool import DaemonThreadPoolExecutor
 from tools.context import propagate_context_to_thread
 from agent.subagents.auto_resume import waiting_on_resume
+from agent.subagents.live_log import show_transcript_paths
 from agent.subagents.worker_ledger import worker_ledger, require_ledger_owner
 from agent.subagents.progress import SUBAGENT_FAILURE_STATUSES
 from agent.subagents.redaction import redact_child_result, redact_completion_event
@@ -163,7 +164,8 @@ def _persist_dispatch(record: dict[str, Any]) -> None:
         owner_started_at = None
     task_payload = {
         key: record.get(key)
-        for key in ("goal", "goals", "context", "toolsets", "role", "model", "is_batch", "task_indexes", "task_transcripts", *_ROUTING_KEYS)
+        for key in ("goal", "goals", "context", "toolsets", "role", "model", "is_batch", "task_indexes",
+                    "task_transcripts", "hide_transcript_paths", *_ROUTING_KEYS)
         if key in record}
     try:  # where the children's terminals started; lets recovery add a git-state hint
         task_payload["owner_cwd"] = os.getcwd()
@@ -291,6 +293,8 @@ def _recoveries(ledger, alive: Callable[[Any, Any], bool], recovered: dict[str, 
                      "results were recorded and are included below, the rest are unknown.")
         cancelled_error = error + " Parent session stopped."
         diagnostics = {"last_known_status": last_state, "task_transcripts": task.get("task_transcripts") or {}}
+        if task.get("hide_transcript_paths"):
+            diagnostics["hide_transcript_paths"] = True
         # Verbatim transcript tails + a git snapshot of the owner's cwd, so the parent can
         # continue or re-dispatch from the event alone instead of opening files (#116000).
         from agent.subagents.recovery_hints import git_state_hint, transcript_tails
@@ -882,7 +886,9 @@ def _dispatch_admitted(
         "status": "running", "dispatched_at": dispatched_at, "completed_at": None,
         "interrupt_fn": interrupt_fn, **({"is_batch": True} if is_batch else {}), "progress_fn": progress_fn,
         "slot_key": slot_key or delegation_id,
-        **({"task_transcripts": dict(task_transcripts)} if task_transcripts else {}),
+        # Recovery may run under a different terminal policy from dispatch.
+        **({"task_transcripts": dict(task_transcripts), "hide_transcript_paths": not show_transcript_paths()}
+           if task_transcripts else {}),
         # Which of the call's ``goals`` this unit runs (None = all of them).
         **({"task_indexes": list(task_indexes)} if task_indexes is not None else {}),
         # The one stale-monitor thread serves every profile and starts with an empty Context;
